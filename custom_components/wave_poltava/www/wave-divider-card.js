@@ -20,6 +20,10 @@
 //     4  a message row shows the reason alone: "БпЛА" instead of
 //        "Полтавський район — тривога по БпЛА Кременчуцький район — ...".
 //        The whole sentence stays in the row tooltip.
+//     5  when the period has no visible row, the card draws an empty state:
+//        shield-check, "Тривог не було" and the period. The logbook always
+//        returns the state at the window start (hidden as wave-boundary), so
+//        the base card's no_event text never shows: the pop-up was blank.
 //
 //   The list is newest first, so a wave reads from its all-clear DOWN to its
 //   first message: the all-clear row is the top row of the block, and that is why
@@ -75,8 +79,14 @@ const DEFAULTS = {
 // still wins, so an older dashboard keeps its own word.
 const langOf = (hass) => (String((hass && hass.language) || 'en').toLowerCase().startsWith('uk') ? 'uk' : 'en');
 const TEXT = {
-  uk: { live: 'ТРИВОГА', clear: 'ВІДБІЙ', ongoing: 'триває', minutes: 'хв', hours: 'год' },
-  en: { live: 'AIR ALERT', clear: 'ALL CLEAR', ongoing: 'ongoing', minutes: 'min', hours: 'h' },
+  uk: {
+    live: 'ТРИВОГА', clear: 'ВІДБІЙ', ongoing: 'триває', minutes: 'хв', hours: 'год',
+    emptyTitle: 'Тривог не було', emptyPeriod: (h) => `За останні ${h} год`,
+  },
+  en: {
+    live: 'AIR ALERT', clear: 'ALL CLEAR', ongoing: 'ongoing', minutes: 'min', hours: 'h',
+    emptyTitle: 'No alerts', emptyPeriod: (h) => `In the last ${h} h`,
+  },
 };
 
 // The rail is a pseudo-element, so no row is wrapped and nothing is inserted
@@ -166,6 +176,32 @@ const RAIL_CSS = `
   .item.history.wave-empty { display: none; }
   /* A day header with no visible row under it is empty too. */
   .date-separator.wave-empty-day { display: none; }
+  /* No visible row in the period: say so instead of showing a blank pop-up. */
+  .wave-empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding: 28px 12px 24px;
+    text-align: center;
+  }
+  .wave-empty-state ha-icon {
+    --mdc-icon-size: 36px;
+    color: #35c46a;
+    opacity: 0.85;
+    margin-bottom: 6px;
+  }
+  .wave-empty-title {
+    font-size: 1rem;
+    font-weight: 500;
+    color: var(--primary-text-color, #e1e1e1);
+  }
+  .wave-empty-period {
+    font-size: 0.8rem;
+    color: var(--secondary-text-color, #9e9e9e);
+  }
+  /* The base card's own no_event <p> is replaced by the state above. */
+  .wave-empty-base { display: none; }
 `;
 
 function formatMinutes(total, text) {
@@ -631,7 +667,8 @@ function define() {
     _decorate() {
       const root = this.renderRoot;
       if (!root || !this._divider) return;
-      for (const old of root.querySelectorAll('.wave-divider, .wave-live, .wave-areas')) old.remove();
+      for (const old of root.querySelectorAll('.wave-divider, .wave-live, .wave-areas, .wave-empty-state')) old.remove();
+      for (const p of root.querySelectorAll('.wave-empty-base')) p.classList.remove('wave-empty-base');
 
       const rows = [...root.querySelectorAll('.item.history')];
       for (const row of rows) {
@@ -646,13 +683,53 @@ function define() {
           row.classList.add('wave-boundary');
         }
       }
-      if (!rows.length) return;
+      if (!rows.length) {
+        this._showEmptyState(root);
+        return;
+      }
 
       if (this._divider.mode === 'line') this._decorateLine(rows);
       else this._decorateRail(rows);
       this._shortenReasons(rows);
       this._addAreas(rows);
       this._hideEmptyDays(root);
+
+      // The logbook opens the period with a state row. The card hides that row,
+      // and a wave with no message is hidden too. When nothing visible is left,
+      // the pop-up would be blank: draw the empty state instead.
+      if (!this._visibleRows(rows).length) this._showEmptyState(root);
+    }
+
+    // A row the card itself hides is not a visible event: the window-start
+    // boundary, a caption whose message is outside the window, and the quiet tail.
+    _visibleRows(rows) {
+      return rows.filter((row) => !row.classList.contains('wave-boundary')
+        && !row.classList.contains('wave-empty')
+        && !row.classList.contains('wave-tail'));
+    }
+
+    // The logbook always returns at least the state at the window start, so the
+    // base card's no_event text is never reached. This is the empty state of the
+    // activity pop-up: it replaces both the blank list and that base <p>.
+    _showEmptyState(root) {
+      const content = root.querySelector('.card-content');
+      if (!content) return;
+      for (const p of content.querySelectorAll(':scope > p')) p.classList.add('wave-empty-base');
+      const text = TEXT[langOf(this.hass)];
+      const box = document.createElement('div');
+      box.className = 'wave-empty-state';
+      box.setAttribute('role', 'status');
+      const icon = document.createElement('ha-icon');
+      icon.setAttribute('icon', 'mdi:shield-check');
+      icon.setAttribute('aria-hidden', 'true');
+      const title = document.createElement('div');
+      title.className = 'wave-empty-title';
+      title.textContent = text.emptyTitle;
+      const period = document.createElement('div');
+      period.className = 'wave-empty-period';
+      period.textContent = text.emptyPeriod(this._hours);
+      box.append(icon, title, period);
+      content.append(box);
     }
 
     // The base card owns the text node: a replacement node would leave Lit

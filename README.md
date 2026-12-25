@@ -29,6 +29,8 @@ channel feed, the wave, the reason rows and the dashboard card.
    install does not need a second repository or a manual `/local` copy.
 5. The card's own words follow the Home Assistant profile language: **AIR
    ALERT** / **ALL CLEAR** in English, **ТРИВОГА** / **ВІДБІЙ** in Ukrainian.
+6. When the period has no visible row, the card draws an empty state: a
+   shield-check icon, **Тривог не було** / **No alerts** and the period.
 
 ## Screenshots
 
@@ -72,6 +74,11 @@ The card has a visual editor. Add it from the card picker, then change the
 entities, the period, the scroll and the rail thickness or opacity. The default
 config already uses the six `air_wave` sensors, so a card added from the picker
 works at once.
+
+When the period holds no wave, the card shows an empty state: a shield-check
+icon, **Тривог не було** and the period in Ukrainian, **No alerts** in English.
+The logbook always returns the state at the window start, so the card draws this
+state instead of a blank list.
 
 ```yaml
 type: custom:wave-divider-card
