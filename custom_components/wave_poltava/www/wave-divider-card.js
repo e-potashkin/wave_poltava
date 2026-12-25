@@ -584,7 +584,13 @@ function define() {
       preview: false,
     });
   }
-  if (customElements.get(TAG)) return;
+  // A browser can hold the previous build of the URL that the integration
+  // injects into index.html (/wave_poltava_static/wave-divider-card.js?v=…)
+  // and run it first; the fresh Lovelace resource then finds TAG already
+  // defined. Measured 2026-12-25: the cached module defined the old class and
+  // the empty state never appeared until a hard reload. Do not lose the new
+  // code to that race: when a class already exists, borrow the new methods.
+  const existing = customElements.get(TAG);
 
   class WaveDividerCard extends Base {
     static getStubConfig(hass) {
@@ -667,6 +673,9 @@ function define() {
     _decorate() {
       const root = this.renderRoot;
       if (!root || !this._divider) return;
+      // The CSS lives in the style element that _applyMode writes. A stale
+      // module that define() upgraded still holds the old text there.
+      this._applyMode();
       for (const old of root.querySelectorAll('.wave-divider, .wave-live, .wave-areas, .wave-empty-state')) old.remove();
       for (const p of root.querySelectorAll('.wave-empty-base')) p.classList.remove('wave-empty-base');
 
@@ -936,6 +945,18 @@ function define() {
       ].join(';');
       return line;
     }
+  }
+
+  if (existing) {
+    // Only the methods that carry the empty state (and the CSS they add). The
+    // stale class keeps everything else. An older build has no
+    // `_showEmptyState`, so this runs once per page.
+    if (!existing.prototype._showEmptyState) {
+      for (const name of ['_decorate', '_visibleRows', '_showEmptyState', '_applyMode']) {
+        existing.prototype[name] = WaveDividerCard.prototype[name];
+      }
+    }
+    return;
   }
 
   customElements.define(TAG, WaveDividerCard);
